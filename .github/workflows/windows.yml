@@ -22,6 +22,9 @@ jobs:
         run: |
           dotnet publish windows/Shunya.csproj -c Release -r win-x64 --self-contained true -o windows/dist/app -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false
           if ($LASTEXITCODE -ne 0 -or !(Test-Path windows/dist/app/Shunya.exe)) { throw 'Windows compilation failed' }
+          $test = Start-Process -FilePath (Resolve-Path windows/dist/app/Shunya.exe).Path -ArgumentList '--self-test' -Wait -PassThru
+          if ($test.ExitCode -ne 0) { throw 'Password tools self-test failed' }
+          Write-Host 'Password generator and checker self-tests passed'
           Copy-Item LICENSE,windows/README.md windows/dist/app
           Compress-Archive -Path windows/dist/app/* -DestinationPath windows/dist/SHUNYA-Windows-portable.zip -Force
       - name: Build per-user installer
