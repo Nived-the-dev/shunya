@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -30,14 +32,17 @@ sealed class Tab {
     public int Downloads;
 }
 sealed class Browser:Form {
-    static readonly Color Bg=Color.FromArgb(25,25,27), Side=Color.FromArgb(33,33,35), Card=Color.FromArgb(48,48,50), TextColor=Color.FromArgb(237,236,231), Muted=Color.FromArgb(170,170,166);
+    static readonly Color Bg=Color.FromArgb(16,16,16), Side=Color.FromArgb(22,22,22), Card=Color.FromArgb(41,41,41), TextColor=Color.FromArgb(238,237,231), Muted=Color.FromArgb(157,157,151), Rule=Color.FromArgb(104,104,99);
     readonly string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Shunya");
     readonly string sessionDir;
     readonly List<Tab> tabs=new();
     readonly HashSet<string> exceptions=new(StringComparer.OrdinalIgnoreCase);
     readonly List<string> spaces=new(){"General"};
     readonly Preferences prefs;
-    readonly Panel sidebar=new(), bar=new(), page=new(), tabHost=new(), horizontal=new(), start=new();
+    readonly Panel sidebar=new(), bar=new(), page=new(), tabHost=new(), horizontal=new(), captionBar=new(), addressFrame=new(), searchFrame=new();
+    readonly EditorialHome start=new();
+    readonly Label captionText=new(), homeHint=new();
+    Button? minButton,maxButton,exitButton,workspaceButton;
     readonly FlowLayoutPanel rows=new(), tools=new(), sideTop=new(), horizontalRows=new(), sideBottom=new();
     readonly TextBox address=new(), search=new();
     readonly Label status=new(), privacyLabel=new(), homeTitle=new();
@@ -50,13 +55,15 @@ sealed class Browser:Form {
     FormWindowState oldWindowState;
     Button? back,forward,refresh,star;
     public Browser(){
-        Text="SHŪNYA";Font=new Font("Segoe UI",10);MinimumSize=new Size(820,540);Size=new Size(1260,820);WindowState=FormWindowState.Maximized;BackColor=Bg;ForeColor=TextColor;KeyPreview=true;
+        Text="SHŪNYA";Font=new Font("Segoe UI",10);MinimumSize=new Size(820,540);Size=new Size(1260,820);FormBorderStyle=FormBorderStyle.None;ControlBox=false;DoubleBuffered=true;BackColor=Bg;ForeColor=TextColor;KeyPreview=true;MaximizedBounds=Screen.FromControl(this).WorkingArea;WindowState=FormWindowState.Maximized;
+        ToolStripManager.Renderer=new MonoMenuRenderer();
         Directory.CreateDirectory(root);
         sessionDir=Path.Combine(root,"RuntimeSessions",Guid.NewGuid().ToString("N"));
         prefs=Load();
         BuildUi();
         idle.Tick+=async (_,_)=>await SleepIdle();
         Resize+=(_,_)=>LayoutUi();
+        LocationChanged+=(_,_)=>{if(!full&&WindowState==FormWindowState.Normal)MaximizedBounds=Screen.FromControl(this).WorkingArea;};
         Shown+=async (_,_)=>{idle.Start();await NewTab();};
         FormClosing+=CloseRequested;
         FormClosed+=(_,_)=>{idle.Dispose();tip.Dispose();};
@@ -66,30 +73,43 @@ sealed class Browser:Form {
     static bool IsWeb(string? u)=>Uri.TryCreate(u,UriKind.Absolute,out var x)&&(x.Scheme=="https"||x.Scheme=="http")&&!string.IsNullOrEmpty(x.Host)&&string.IsNullOrEmpty(x.UserInfo);
     static string Host(string u)=>Uri.TryCreate(u,UriKind.Absolute,out var x)?x.IdnHost:"";
     static string Normalize(string s){s=s.Trim();if(s.Length==0)return "about:blank";if(IsWeb(s))return s;if(s.Contains("://")||s.StartsWith("javascript:",StringComparison.OrdinalIgnoreCase)||s.StartsWith("file:",StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Enter a valid HTTP or HTTPS address.");if(!s.Any(char.IsWhiteSpace)&&s.Contains('.')&&IsWeb("https://"+s))return "https://"+s;return "https://duckduckgo.com/?q="+Uri.EscapeDataString(s);}
-    Button MakeButton(string label,string hint,Action action,int width=40){var b=new Button{Text=label,Width=width,Height=36,FlatStyle=FlatStyle.Flat,BackColor=Side,ForeColor=TextColor,Margin=new Padding(2),TabStop=true,Cursor=Cursors.Hand};b.FlatAppearance.BorderSize=0;b.FlatAppearance.MouseOverBackColor=Card;b.Click+=(_,_)=>action();tip.SetToolTip(b,hint);b.AccessibleName=hint;return b;}
+    Button MakeButton(string label,string hint,Action action,int width=40){var b=new MonoButton{Text=label,Width=width,Height=32,FlatStyle=FlatStyle.Flat,BackColor=Side,ForeColor=TextColor,Margin=new Padding(2),TabStop=true,Cursor=Cursors.Hand};b.FlatAppearance.BorderSize=0;b.FlatAppearance.MouseOverBackColor=Card;b.Click+=(_,_)=>action();tip.SetToolTip(b,hint);b.AccessibleName=hint;return b;}
     Label Label(string s,int size,Color color)=>new(){Text=s,Font=new Font("Segoe UI",size),ForeColor=color,AutoSize=false};
+    [DllImport("user32.dll")] static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd,int msg,IntPtr wParam,IntPtr lParam);
+    protected override CreateParams CreateParams { get { var p=base.CreateParams;p.Style|=0x00020000|0x00010000|0x00080000;return p;} }
+    void MaxRestore(){if(full){Fullscreen();return;}if(WindowState==FormWindowState.Maximized)WindowState=FormWindowState.Normal;else{MaximizedBounds=Screen.FromControl(this).WorkingArea;WindowState=FormWindowState.Maximized;}}
+    void DragCaption(object? sender,MouseEventArgs e){if(e.Button!=MouseButtons.Left||full)return;if(e.Clicks==2){MaxRestore();return;}if(WindowState==FormWindowState.Maximized){var pt=Cursor.Position;double ratio=(double)(pt.X-Left)/Math.Max(1,Width);WindowState=FormWindowState.Normal;Location=new Point(pt.X-(int)(Width*Math.Clamp(ratio,0,1)),pt.Y-16);}ReleaseCapture();SendMessage(Handle,0xA1,(IntPtr)2,IntPtr.Zero);}
+    protected override void WndProc(ref Message m){base.WndProc(ref m);if(m.Msg==0x84&&(int)m.Result==1&&!full&&WindowState==FormWindowState.Normal){long v=m.LParam.ToInt64();var p=PointToClient(new Point(unchecked((short)(v&0xffff)),unchecked((short)((v>>16)&0xffff))));bool l=p.X<7,r=p.X>=ClientSize.Width-7,t=p.Y<7,b=p.Y>=ClientSize.Height-7;m.Result=(IntPtr)(t&&l?13:t&&r?14:b&&l?16:b&&r?17:l?10:r?11:t?12:b?15:1);}}
     void BuildUi(){
+        captionBar.BackColor=Bg;Controls.Add(captionBar);captionText.Text="Ø  /  SHŪNYA";captionText.Font=new Font("Consolas",10,FontStyle.Bold);captionText.ForeColor=TextColor;captionText.TextAlign=ContentAlignment.MiddleLeft;captionBar.Controls.Add(captionText);
+        minButton=MakeButton("−","Minimize window",()=>WindowState=FormWindowState.Minimized,42);maxButton=MakeButton("□","Maximize or restore window",MaxRestore,42);exitButton=MakeButton("×","Close window",Close,42);foreach(var b in new[]{minButton,maxButton,exitButton}){b.BackColor=Bg;b.Font=new Font("Segoe UI",13);captionBar.Controls.Add(b);}captionBar.MouseDown+=DragCaption;captionText.MouseDown+=DragCaption;captionBar.Paint+=(_,e)=>{using var pen=new Pen(Rule);e.Graphics.DrawLine(pen,0,captionBar.Height-1,captionBar.Width,captionBar.Height-1);};
         foreach(var p in new[]{sidebar,bar,horizontal}){p.BackColor=Side;Controls.Add(p);}
-        page.BackColor=Bg;Controls.Add(page);page.Controls.Add(tabHost);tabHost.BackColor=Bg;tabHost.Dock=DockStyle.Fill;tabHost.Controls.Add(start);
-        start.BackColor=Color.FromArgb(236,235,229);start.Dock=DockStyle.Fill;
-        homeTitle.Text="śūnya.";homeTitle.Font=new Font("Georgia",50);homeTitle.ForeColor=Color.FromArgb(37,37,35);homeTitle.TextAlign=ContentAlignment.MiddleCenter;start.Controls.Add(homeTitle);
-        var sub=Label("Remember what matters. Forget the rest.",12,Color.DimGray);sub.TextAlign=ContentAlignment.MiddleCenter;start.Controls.Add(sub);
-        search.Font=new Font("Segoe UI",16);search.PlaceholderText="Search or enter a URL";search.BorderStyle=BorderStyle.FixedSingle;start.Controls.Add(search);
+        page.BackColor=Rule;page.Padding=new Padding(1);Controls.Add(page);page.Controls.Add(tabHost);tabHost.BackColor=Bg;tabHost.Dock=DockStyle.Fill;tabHost.Controls.Add(start);
+        start.BackColor=Bg;start.Dock=DockStyle.Fill;
+        homeTitle.Text="śūnya.";homeTitle.Font=new Font("Georgia",54);homeTitle.BackColor=Color.Transparent;homeTitle.ForeColor=TextColor;homeTitle.TextAlign=ContentAlignment.MiddleCenter;start.Controls.Add(homeTitle);
+        var sub=Label("REMEMBER WHAT MATTERS. FORGET THE REST.",10,Muted);sub.Font=new Font("Consolas",10);sub.BackColor=Color.Transparent;sub.TextAlign=ContentAlignment.MiddleCenter;start.Controls.Add(sub);
+        searchFrame.BackColor=Rule;searchFrame.Padding=new Padding(1);start.Controls.Add(searchFrame);
+        search.Font=new Font("Segoe UI",14);search.ForeColor=TextColor;search.BackColor=Side;search.PlaceholderText="Search or enter an address";search.BorderStyle=BorderStyle.None;searchFrame.Controls.Add(search);
+        var go=MakeButton("↵","Search",()=>_=Navigate(search.Text),42);go.BackColor=Card;searchFrame.Controls.Add(go);
+        homeHint.Text="CTRL + L  /  ADDRESS     CTRL + T  /  NEW TAB";homeHint.Font=new Font("Consolas",9);homeHint.ForeColor=Muted;homeHint.BackColor=Color.Transparent;homeHint.TextAlign=ContentAlignment.MiddleCenter;start.Controls.Add(homeHint);
         search.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;_=Navigate(search.Text);}};
-        start.Resize+=(_,_)=>{int w=Math.Min(540,Math.Max(160,start.Width-50)), y=Math.Max(0,start.Height/2-108);homeTitle.SetBounds(0,y,start.Width,86);sub.SetBounds(0,y+86,start.Width,36);search.SetBounds((start.Width-w)/2,y+142,w,38);};
+        start.Resize+=(_,_)=>{int w=Math.Min(510,Math.Max(170,start.Width-80)), y=Math.Max(44,start.Height/2-105);int x=(start.Width-w)/2;homeTitle.SetBounds(x,y,w,90);sub.SetBounds(x,y+94,w,30);searchFrame.SetBounds(x,y+136,w,43);search.SetBounds(13,10,w-68,30);go.SetBounds(w-44,1,43,41);homeHint.SetBounds(x,y+190,w,26);start.Invalidate();};
         tools.FlowDirection=FlowDirection.LeftToRight;tools.WrapContents=false;tools.BackColor=Side;bar.Controls.Add(tools);
         tools.Controls.Add(MakeButton("☰","Toggle sidebar / compact mode",ToggleCompact));
         back=MakeButton("←","Back (Alt+Left)",()=>Go(-1));forward=MakeButton("→","Forward (Alt+Right)",()=>Go(1));refresh=MakeButton("↻","Reload (Ctrl+R)",Reload);tools.Controls.AddRange(new Control[]{back,forward,refresh});
-        address.Font=new Font("Segoe UI",12);address.BackColor=Bg;address.ForeColor=TextColor;address.BorderStyle=BorderStyle.FixedSingle;address.PlaceholderText="Search or enter a URL";bar.Controls.Add(address);
+        addressFrame.BackColor=Rule;bar.Controls.Add(addressFrame);address.Font=new Font("Segoe UI",12);address.BackColor=Bg;address.ForeColor=TextColor;address.BorderStyle=BorderStyle.None;address.PlaceholderText="Search or enter a URL";addressFrame.Controls.Add(address);address.Enter+=(_,_)=>addressFrame.BackColor=TextColor;address.Leave+=(_,_)=>addressFrame.BackColor=Rule;
         address.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;_=Navigate(address.Text);}};
         var right=new FlowLayoutPanel{FlowDirection=FlowDirection.LeftToRight,WrapContents=false,BackColor=Side,Name="right"};bar.Controls.Add(right);
         star=MakeButton("☆","Save bookmark (Ctrl+D)",BookmarkCurrent);right.Controls.Add(star);right.Controls.Add(MakeButton("＋","New tab (Ctrl+T)",()=>_=NewTab()));right.Controls.Add(MakeButton("⋯","Browser menu",ShowMenu));
         privacyLabel.ForeColor=Muted;privacyLabel.Font=new Font("Segoe UI",9);privacyLabel.TextAlign=ContentAlignment.MiddleLeft;bar.Controls.Add(privacyLabel);
         sideTop.FlowDirection=FlowDirection.TopDown;sideTop.WrapContents=false;sideTop.BackColor=Side;sidebar.Controls.Add(sideTop);
-        var brand=Label("S H Ū N Y A",16,TextColor);brand.Width=220;brand.Height=48;brand.TextAlign=ContentAlignment.MiddleLeft;sideTop.Controls.Add(brand);
-        workspace.DropDownStyle=ComboBoxStyle.DropDownList;workspace.Width=215;workspace.BackColor=Card;workspace.ForeColor=TextColor;workspace.Items.AddRange(spaces.Cast<object>().ToArray());workspace.SelectedIndex=0;sideTop.Controls.Add(workspace);
+        var brand=Label("01 / WORKSPACES",10,Muted);brand.Font=new Font("Consolas",10);brand.Width=205;brand.Height=30;brand.TextAlign=ContentAlignment.MiddleLeft;sideTop.Controls.Add(brand);
+        workspace.DropDownStyle=ComboBoxStyle.DropDownList;workspace.Width=215;workspace.BackColor=Card;workspace.ForeColor=TextColor;workspace.Items.AddRange(spaces.Cast<object>().ToArray());workspace.SelectedIndex=0;
+        workspaceButton=MakeButton("General  ▾","Select workspace",WorkspaceMenu,206);workspaceButton.TextAlign=ContentAlignment.MiddleLeft;((MonoButton)workspaceButton).Outline=true;sideTop.Controls.Add(workspaceButton);
         workspace.SelectedIndexChanged+=async (_,_)=>{if(refreshing||busy)return;var s=workspace.SelectedItem?.ToString();if(s==null)return;var t=tabs.FirstOrDefault(x=>x.Space==s);if(t==null)await NewTab(space:s);else await Select(t);};
-        sideTop.Controls.Add(MakeButton("＋ New tab","New tab (Ctrl+T)",()=>_=NewTab(),215));
+        var newButton=MakeButton("+  New tab","New tab (Ctrl+T)",()=>_=NewTab(),206);newButton.TextAlign=ContentAlignment.MiddleLeft;((MonoButton)newButton).Outline=true;sideTop.Controls.Add(newButton);
+        sidebar.Paint+=(_,e)=>{using var p=new Pen(Rule);e.Graphics.DrawLine(p,sidebar.Width-1,0,sidebar.Width-1,sidebar.Height);};
         rows.FlowDirection=FlowDirection.TopDown;rows.WrapContents=false;rows.AutoScroll=true;sidebar.Controls.Add(rows);
         sideBottom.FlowDirection=FlowDirection.TopDown;sideBottom.WrapContents=false;sidebar.Controls.Add(sideBottom);
         sideBottom.Controls.Add(MakeButton("Bookmarks","Saved bookmarks",ShowBookmarks,215));sideBottom.Controls.Add(MakeButton("New workspace","Create a session workspace",NewWorkspace,215));sideBottom.Controls.Add(MakeButton("Settings","Settings",Settings,215));status.ForeColor=Muted;status.Font=new Font("Segoe UI",9);sidebar.Controls.Add(status);
@@ -97,14 +117,17 @@ sealed class Browser:Form {
         LayoutUi();UpdateChrome();
     }
     void LayoutUi(){
+        if(captionBar.Controls.Count<4||bar.Controls["right"]==null)return;
         int w=ClientSize.Width,h=ClientSize.Height;bool side=prefs.Vertical&&!compact&&!full,topTabs=!prefs.Vertical&&!compact&&!full;
-        int sw=side?240:0, bh=full?0:64, th=topTabs?44:0;
+        int edge=full?0:WindowState==FormWindowState.Normal?7:1,ch=full?0:34,sw=side?230:0,bh=full?0:57,th=topTabs?43:0;int innerW=Math.Max(1,w-edge*2),innerH=Math.Max(1,h-edge*2-ch);
+        captionBar.Visible=!full;captionBar.SetBounds(edge,edge,innerW,ch);captionText.SetBounds(10,0,Math.Max(10,innerW-154),32);minButton!.SetBounds(innerW-132,0,44,32);maxButton!.SetBounds(innerW-88,0,44,32);exitButton!.SetBounds(innerW-44,0,44,32);maxButton.Text=WindowState==FormWindowState.Maximized?"❐":"□";
         sidebar.Visible=side;horizontal.Visible=topTabs;bar.Visible=!full;
-        sidebar.SetBounds(0,0,sw,h);horizontal.SetBounds(sw,0,w-sw,th);bar.SetBounds(sw,th,w-sw,bh);page.SetBounds(sw+(!full?5:0),bh+th,w-sw-(!full?10:0),h-bh-th-(!full?5:0));
-        tools.SetBounds(5,5,174,42);var right=bar.Controls["right"]!;right.SetBounds(Math.Max(180,bar.Width-140),5,136,42);address.SetBounds(180,8,Math.Max(50,bar.Width-325),30);privacyLabel.SetBounds(180,39,Math.Max(50,bar.Width-190),20);
-        sideTop.SetBounds(10,7,220,132);rows.SetBounds(10,145,220,Math.Max(30,h-305));sideBottom.SetBounds(10,Math.Max(180,h-150),220,120);status.SetBounds(13,Math.Max(200,h-27),217,23);
+        int top=edge+ch;sidebar.SetBounds(edge,top,sw,innerH);horizontal.SetBounds(edge+sw,top,innerW-sw,th);bar.SetBounds(edge+sw,top+th,innerW-sw,bh);int gap=full?0:6;page.SetBounds(edge+sw+gap,top+bh+th,Math.Max(1,innerW-sw-gap*2),Math.Max(1,innerH-bh-th-gap));page.Padding=new Padding(full?0:1);
+        tools.SetBounds(5,3,176,36);var right=bar.Controls["right"]!;right.SetBounds(Math.Max(185,bar.Width-136),3,134,36);addressFrame.SetBounds(183,5,Math.Max(50,bar.Width-324),32);address.SetBounds(9,6,Math.Max(20,addressFrame.Width-18),24);privacyLabel.SetBounds(185,37,Math.Max(50,bar.Width-190),18);
+        sideTop.SetBounds(10,9,210,117);rows.SetBounds(10,133,210,Math.Max(30,innerH-295));sideBottom.SetBounds(10,Math.Max(170,innerH-150),210,110);status.SetBounds(12,Math.Max(195,innerH-32),208,31);
         LayoutViews();
     }
+    void WorkspaceMenu(){var menu=new ContextMenuStrip();foreach(var space in spaces){var item=menu.Items.Add(space,null,(_,_)=>{workspace.SelectedItem=space;});if(item is ToolStripMenuItem mi)mi.Checked=space==active?.Space;}menu.Items.Add(new ToolStripSeparator());menu.Items.Add("+ New workspace",null,(_,_)=>NewWorkspace());menu.Closed+=(_,_)=>menu.Dispose();menu.Show(workspaceButton!,new Point(0,workspaceButton!.Height));}
     void LayoutViews(){
         foreach(var t in tabs)if(t.View!=null){bool visible=t==active||t==split;t.View.Visible=visible;if(visible){int half=tabHost.Width/2;t.View.SetBounds(t==split?half:0,0,split!=null?(t==split?tabHost.Width-half:half):tabHost.Width,tabHost.Height);t.View.BringToFront();}}
         start.Visible=active?.View==null&&split==null;if(start.Visible)start.BringToFront();
@@ -112,16 +135,16 @@ sealed class Browser:Form {
     void RebuildTabs(){
         refreshing=true;
         try{
-            var s=active?.Space??workspace.SelectedItem?.ToString()??"General";if(workspace.Items.Count!=spaces.Count){workspace.Items.Clear();workspace.Items.AddRange(spaces.Cast<object>().ToArray());}workspace.SelectedItem=s;
+            var s=active?.Space??workspace.SelectedItem?.ToString()??"General";if(workspace.Items.Count!=spaces.Count){workspace.Items.Clear();workspace.Items.AddRange(spaces.Cast<object>().ToArray());}workspace.SelectedItem=s;if(workspaceButton!=null)workspaceButton.Text=s+"  ▾";
             foreach(var panel in new[]{rows,horizontalRows}){panel.SuspendLayout();while(panel.Controls.Count>0)panel.Controls[0].Dispose();foreach(var t in tabs.Where(x=>x.Space==s)){
-                int width=panel==rows?214:170;var item=new Panel{Width=width,Height=38,Margin=new Padding(1,2,1,2),BackColor=t==active?Card:Side};
-                var b=MakeButton((t.Sleeping?"○ ":t.KeepAwake?"◆ ":"")+(t.Title.Length>24?t.Title[..24]+"…":t.Title),t.Url,()=>_=Select(t),width-33);b.BackColor=item.BackColor;b.TextAlign=ContentAlignment.MiddleLeft;b.SetBounds(0,0,width-32,36);
-                var close=MakeButton("×","Close tab",()=>_=CloseTab(t),30);close.BackColor=item.BackColor;close.SetBounds(width-32,0,30,36);item.Controls.AddRange(new Control[]{b,close});
+                int width=panel==rows?191:188;var item=new Panel{Width=width,Height=36,Margin=new Padding(1,2,1,4),BackColor=t==active?Card:Side,Padding=new Padding(1)};item.Paint+=(_,e)=>{using var pen=new Pen(t==active?TextColor:Rule);e.Graphics.DrawRectangle(pen,0,0,item.Width-1,item.Height-1);};
+                var b=MakeButton((t.Sleeping?"○ ":t.KeepAwake?"◆ ":t==active?"■ ":"□ ")+t.Title,t.Url,()=>_=Select(t),width-33);b.BackColor=item.BackColor;b.TextAlign=ContentAlignment.MiddleLeft;b.SetBounds(1,1,width-33,34);
+                var close=MakeButton("×","Close tab",()=>_=CloseTab(t),30);close.BackColor=item.BackColor;close.SetBounds(width-31,1,30,34);item.Controls.AddRange(new Control[]{b,close});
                 var menu=new ContextMenuStrip();menu.Items.Add(t.KeepAwake?"Allow automatic sleep":"Keep awake",null,(_,_)=>{t.KeepAwake=!t.KeepAwake;if(t.KeepAwake)Wake(t);RebuildTabs();});menu.Items.Add("Unload tab…",null,(_,_)=>Discard(t));menu.Items.Add("Move to workspace…",null,(_,_)=>Move(t));menu.Items.Add("Open beside current",null,async (_,_)=>await SplitWith(t));item.ContextMenuStrip=b.ContextMenuStrip=menu;item.Disposed+=(_,_)=>menu.Dispose();panel.Controls.Add(item);
             }panel.ResumeLayout();}
         }finally{refreshing=false;}
     }
-    void UpdateChrome(bool updateAddress=true){if(IsDisposed||closing)return;var c=active?.View?.CoreWebView2;if(updateAddress&&!address.Focused)address.Text=active?.Url=="about:blank"?"":active?.Url??"";back!.Enabled=c?.CanGoBack==true;forward!.Enabled=c?.CanGoForward==true;refresh!.Enabled=c!=null;privacyLabel.Text=active==null?"SESSION PRIVACY":$"SESSION PRIVACY  ·  {(active.Profile=="Strict"?"Strict tracking prevention":"Balanced for this site")}  ·  {(active.Url.StartsWith("https://")?"HTTPS":active.Url.StartsWith("http://")?"HTTP — not encrypted":"New tab")}";star!.Text=prefs.Bookmarks.Any(b=>b.Url==active?.Url)?"★":"☆";status.Text=$"{tabs.Count} tabs  /  {tabs.Count(t=>t.View!=null)} loaded  /  {tabs.Count(t=>t.Sleeping)} sleeping";Text=(active?.Title??"New tab")+" — SHŪNYA";RebuildTabs();}
+    void UpdateChrome(bool updateAddress=true){if(IsDisposed||closing)return;var c=active?.View?.CoreWebView2;if(updateAddress&&!address.Focused)address.Text=active?.Url=="about:blank"?"":active?.Url??"";back!.Enabled=c?.CanGoBack==true;forward!.Enabled=c?.CanGoForward==true;refresh!.Enabled=c!=null;privacyLabel.Text=active==null?"SESSION PRIVACY":$"SESSION PRIVACY  ·  {(active.Profile=="Strict"?"Strict tracking prevention":"Balanced for this site")}  ·  {(active.Url.StartsWith("https://")?"HTTPS":active.Url.StartsWith("http://")?"HTTP — not encrypted":"New tab")}";star!.Text=prefs.Bookmarks.Any(b=>b.Url==active?.Url)?"★":"☆";status.Text=$"{tabs.Count} tabs  /  {tabs.Count(t=>t.View!=null)} loaded  /  {tabs.Count(t=>t.Sleeping)} sleeping";Text=(active?.Title??"New tab")+" — SHŪNYA";captionText.Text="Ø  /  SHŪNYA    —    "+(active?.Title??"New tab");RebuildTabs();}
     async Task NewTab(string url="about:blank",string? space=null){if(busy||closing)return;var t=new Tab{Url=url,Title=url=="about:blank"?"New tab":Host(url),Space=space??active?.Space??"General"};tabs.Add(t);await Select(t);if(url=="about:blank"){address.Focus();address.SelectAll();}}
     async Task Select(Tab t){if(busy||closing||!tabs.Contains(t))return;busy=true;try{if(split==t)split=null;if(active!=null&&active!=t)active.LastUsed=DateTime.UtcNow;active=t;t.LastUsed=DateTime.UtcNow;address.Text=t.Url=="about:blank"?"":t.Url;await Ensure(t);Wake(t);LayoutViews();UpdateChrome(false);if(t.View!=null)t.View.Focus();else search.Focus();}finally{busy=false;}}
     string ProfileFor(string u)=>exceptions.Contains(Host(u))?"Balanced":"Strict";
@@ -162,7 +185,7 @@ sealed class Browser:Form {
     void Go(int d){var c=active?.View?.CoreWebView2;if(c==null)return;if(d<0&&c.CanGoBack)c.GoBack();if(d>0&&c.CanGoForward)c.GoForward();}
     async void Reload(){if(active==null||busy)return;if(active.View==null){await Select(active);return;}active.View.CoreWebView2?.Reload();}
     void ToggleCompact(){compact=!compact;LayoutUi();}
-    void Fullscreen(){full=!full;if(full){oldWindowState=WindowState;WindowState=FormWindowState.Normal;FormBorderStyle=FormBorderStyle.None;WindowState=FormWindowState.Maximized;}else{WindowState=FormWindowState.Normal;FormBorderStyle=FormBorderStyle.Sizable;WindowState=oldWindowState;}LayoutUi();}
+    void Fullscreen(){full=!full;if(full){oldWindowState=WindowState;WindowState=FormWindowState.Normal;MaximizedBounds=Screen.FromControl(this).Bounds;WindowState=FormWindowState.Maximized;}else{WindowState=FormWindowState.Normal;MaximizedBounds=Screen.FromControl(this).WorkingArea;WindowState=oldWindowState;}LayoutUi();}
     void Cycle(int d){if(active==null)return;var list=tabs.Where(t=>t.Space==active.Space).ToList();if(list.Count>1)_=Select(list[(list.IndexOf(active)+d+list.Count)%list.Count]);}
     void BookmarkCurrent(){if(active==null||!IsWeb(active.Url))return;var old=prefs.Bookmarks.FirstOrDefault(b=>b.Url==active.Url);if(old!=null)prefs.Bookmarks.Remove(old);else prefs.Bookmarks.Add(new Bookmark{Title=active.Title,Url=active.Url});Save();UpdateChrome();}
     void ShowBookmarks(){var m=new ContextMenuStrip();if(prefs.Bookmarks.Count==0)m.Items.Add("No saved bookmarks").Enabled=false;foreach(var b in prefs.Bookmarks){m.Items.Add(b.Title+" — "+Host(b.Url),null,(_,_)=>_=NewTab(b.Url));}m.Closed+=(_,_)=>m.Dispose();m.Show(sidebar.Visible?sidebar:bar,new Point(10,sidebar.Visible?Math.Max(0,sidebar.Height-150):bar.Height));}
@@ -172,7 +195,7 @@ sealed class Browser:Form {
     async void SitePrivacy(){if(active==null||!IsWeb(active.Url)||busy)return;var t=active;string h=Host(t.Url);bool strict=!exceptions.Contains(h);if(MessageBox.Show(this,$"{h}\n{(strict?"Use Balanced tracking prevention for this site until the session ends?":"Restore Strict tracking prevention?")} This may sign you out or reload the page.","Site privacy",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;if(!ConfirmReload(t))return;if(strict)exceptions.Add(h);else exceptions.Remove(h);DisposeView(t);await Select(t);}
     void Settings(){using var f=new Form{Text="SHŪNYA / Settings",Size=new Size(470,330),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog};var p=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(16)};var vertical=new CheckBox{Text="Vertical tabs",Checked=prefs.Vertical,AutoSize=true};var sleep=new CheckBox{Text="Automatically suspend idle background tabs",Checked=prefs.AutoSleep,AutoSize=true};var n=new NumericUpDown{Minimum=1,Maximum=60,Value=prefs.SleepMinutes,Width=100};var ok=new Button{Text="Save",DialogResult=DialogResult.OK,Width=100};p.Controls.AddRange(new Control[]{vertical,sleep,new Label{Text="Sleep after minutes",AutoSize=true},n,new Label{Text="Session privacy is on. Bookmarks and preferences persist.",AutoSize=true},new Label{Text="Keep important tabs awake from their context menu.",AutoSize=true},ok});f.Controls.Add(p);f.AcceptButton=ok;if(f.ShowDialog(this)==DialogResult.OK){prefs.Vertical=vertical.Checked;prefs.AutoSleep=sleep.Checked;prefs.SleepMinutes=(int)n.Value;if(!prefs.AutoSleep)foreach(var t in tabs)Wake(t);Save();LayoutUi();UpdateChrome();}}
     void ShowMenu(){var m=new ContextMenuStrip();m.Items.Add("New tab",null,(_,_)=>_=NewTab());m.Items.Add("Bookmarks",null,(_,_)=>ShowBookmarks());m.Items.Add("New workspace",null,(_,_)=>NewWorkspace());m.Items.Add("Site tracking prevention",null,(_,_)=>SitePrivacy());m.Items.Add("Keep active tab awake",null,(_,_)=>{if(active!=null){active.KeepAwake=!active.KeepAwake;Wake(active);UpdateChrome();}});m.Items.Add("Stop split view",null,(_,_)=>{split=null;LayoutViews();UpdateChrome();});m.Items.Add("Toggle sidebar",null,(_,_)=>ToggleCompact());m.Items.Add("Settings",null,(_,_)=>Settings());m.Items.Add("About & privacy",null,(_,_)=>Help());m.Closed+=(_,_)=>m.Dispose();m.Show(bar,new Point(Math.Max(0,bar.Width-180),bar.Height));}
-    void Help()=>MessageBox.Show(this,"SHŪNYA 0.2 alpha\nSession-based browsing. Websites, network operators, operating system and parental safety controls may still record activity. No app browsing-history database. Bookmarks, downloads and settings persist. Engine cache cleanup is best effort; legacy versions may have saved data. Not anonymous.\n\nCtrl+L address · Ctrl+T new · Ctrl+W close · Ctrl+Tab switch · Ctrl+B sidebar · Ctrl+D bookmark · F11 full screen · F1 help.\nAutomatic sleep is reversible; calls and forms may need Keep awake. RAM and website compatibility have not been benchmarked.","About SHŪNYA");
+    void Help()=>MessageBox.Show(this,"SHŪNYA 0.3 alpha\nSession-based browsing. Websites, network operators, operating system and parental safety controls may still record activity. No app browsing-history database. Bookmarks, downloads and settings persist. Engine cache cleanup is best effort; legacy versions may have saved data. Not anonymous.\n\nCtrl+L address · Ctrl+T new · Ctrl+W close · Ctrl+Tab switch · Ctrl+B sidebar · Ctrl+D bookmark · F11 full screen · F1 help.\nAutomatic sleep is reversible; calls and forms may need Keep awake. RAM and website compatibility have not been benchmarked.","About SHŪNYA");
     bool Shortcut(Keys k){Action? a=k switch{Keys.Control|Keys.L=>()=>{if(full)Fullscreen();address.Focus();address.SelectAll();},Keys.Control|Keys.T=>()=>_=NewTab(),Keys.Control|Keys.W=>()=>{if(active!=null)_=CloseTab(active);},Keys.Control|Keys.Tab=>()=>Cycle(1),Keys.Control|Keys.Shift|Keys.Tab=>()=>Cycle(-1),Keys.Control|Keys.B=>ToggleCompact,Keys.Control|Keys.D=>BookmarkCurrent,Keys.Control|Keys.R=>Reload,Keys.Alt|Keys.Left=>()=>Go(-1),Keys.Alt|Keys.Right=>()=>Go(1),Keys.F11=>Fullscreen,Keys.F1=>Help,_=>null};if(a==null)return false;BeginInvoke(a);return true;}
     protected override bool ProcessCmdKey(ref Message msg,Keys keyData)=>Shortcut(keyData)||base.ProcessCmdKey(ref msg,keyData);
     async void CloseRequested(object? sender,FormClosingEventArgs e){if(cleanupComplete)return;e.Cancel=true;if(closing)return;if(tabs.Any(t=>t.Downloads>0)&&MessageBox.Show("Downloads are running. Close anyway?","SHŪNYA",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;closing=true;idle.Stop();Save();
@@ -181,4 +204,75 @@ sealed class Browser:Form {
         try{await Task.Run(()=>{for(int i=0;i<8;i++){try{if(Directory.Exists(sessionDir))Directory.Delete(sessionDir,true);return;}catch{Thread.Sleep(250);}}});}catch{}
         cleanupComplete=true;Close();
     }
+}
+
+sealed class MonoButton:Button {
+    bool hover,down;
+    public bool Outline {get;set;}
+    public MonoButton(){SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);}
+    protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);hover=true;Invalidate();}
+    protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hover=false;down=false;Invalidate();}
+    protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);down=true;Invalidate();}
+    protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);down=false;Invalidate();}
+    protected override void OnPaint(PaintEventArgs e){
+        var g=e.Graphics;g.Clear(!Enabled?BackColor:down?Color.FromArgb(76,76,76):hover?Color.FromArgb(49,49,49):BackColor);
+        if(Outline||Focused){using var p=new Pen(Focused?Color.FromArgb(215,215,209):Color.FromArgb(114,114,109));g.DrawRectangle(p,0,0,Math.Max(0,Width-1),Math.Max(0,Height-1));}
+        var flags=TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine;
+        flags|=TextAlign==ContentAlignment.MiddleLeft?TextFormatFlags.Left:TextFormatFlags.HorizontalCenter;
+        var b=TextAlign==ContentAlignment.MiddleLeft?new Rectangle(8,0,Math.Max(1,Width-14),Height):ClientRectangle;
+        TextRenderer.DrawText(g,Text,Font,b,Enabled?ForeColor:Color.FromArgb(121,121,117),flags);
+    }
+}
+sealed class MonoMenuColors:ProfessionalColorTable {
+    static Color dark=Color.FromArgb(24,24,24), selected=Color.FromArgb(55,55,55), line=Color.FromArgb(120,120,116);
+    public override Color ToolStripDropDownBackground=>dark;
+    public override Color ImageMarginGradientBegin=>dark;
+    public override Color ImageMarginGradientMiddle=>dark;
+    public override Color ImageMarginGradientEnd=>dark;
+    public override Color MenuItemSelected=>selected;
+    public override Color MenuItemSelectedGradientBegin=>selected;
+    public override Color MenuItemSelectedGradientEnd=>selected;
+    public override Color MenuItemBorder=>line;
+    public override Color MenuBorder=>line;
+    public override Color SeparatorDark=>line;
+    public override Color SeparatorLight=>dark;
+    public override Color CheckBackground=>selected;
+    public override Color CheckSelectedBackground=>selected;
+}
+sealed class EditorialHome:Panel {
+    public EditorialHome(){DoubleBuffered=true;ResizeRedraw=true;}
+    protected override void OnPaint(PaintEventArgs e){
+        base.OnPaint(e);var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;int w=Width,h=Height;if(w<100||h<100)return;
+        using var faint=new Pen(Color.FromArgb(38,38,38));using var line=new Pen(Color.FromArgb(119,119,114));using var bright=new Pen(Color.FromArgb(220,219,211),1.5f);using var ink=new SolidBrush(Color.FromArgb(230,229,221));using var dim=new SolidBrush(Color.FromArgb(135,135,129));using var fill=new SolidBrush(Color.FromArgb(20,20,20));using var mono=new Font("Consolas",9);
+        g.DrawRectangle(line,12,12,w-25,h-25);
+        for(int x=27;x<w-20;x+=24)for(int y=27;y<h-20;y+=24)g.DrawLine(faint,x,y,x+1,y);
+        g.DrawString("SHUNYA.EXE  /  NEW SESSION",mono,dim,26,25);
+        string right="01   /   LOCAL";g.DrawString(right,mono,dim,w-26-g.MeasureString(right,mono).Width,25);
+        g.DrawLine(line,24,51,w-25,51);g.DrawLine(line,24,h-47,w-25,h-47);
+        g.DrawString("NO BROWSER HISTORY DATABASE  /  BOOKMARKS STAY",mono,dim,26,h-36);
+        // Original static ornamental panels: no animation, remote image, or additional WebView.
+        if(w<760||h<530)return;
+        float sz=Math.Min(1f,Math.Min(w/1200f,h/730f));
+        var old=g.Save();g.TranslateTransform(30,h-240*sz-60);g.ScaleTransform(sz,sz);
+        DrawWindow(g,bright,fill,mono,ink,10,14,176,158,"01 / VOID");
+        DrawWindow(g,line,fill,mono,dim,38,0,176,158,"02 / SPACE");
+        g.DrawEllipse(bright,66,45,91,91);g.DrawEllipse(line,84,63,55,55);
+        for(int i=0;i<4;i++){g.DrawLine(line,53,62+i*18,197,62+i*18);}
+        g.DrawLine(bright,111,32,111,145);g.DrawLine(bright,51,91,172,91);
+        g.Restore(old);
+        old=g.Save();g.TranslateTransform(w-255*sz-28,70);g.ScaleTransform(sz,sz);
+        DrawWindow(g,line,fill,mono,dim,24,22,205,147,"02 / DREAM");
+        DrawWindow(g,bright,fill,mono,ink,0,0,203,141,"01 / SYSTEM");
+        using var curve=new GraphicsPath();curve.AddBezier(27,102,46,23,93,125,121,67);curve.AddBezier(121,67,134,40,147,45,171,73);
+        using var thick=new Pen(Color.FromArgb(231,230,223),17){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};g.DrawPath(thick,curve);
+        using var cat=new GraphicsPath();cat.AddPolygon(new[]{new PointF(150,66),new PointF(151,47),new PointF(163,57),new PointF(175,55),new PointF(187,47),new PointF(187,73),new PointF(182,85),new PointF(159,87),new PointF(151,79)});g.FillPath(ink,cat);g.FillEllipse(fill,160,69,4,4);g.FillEllipse(fill,176,69,4,4);
+        g.DrawLine(line,17,121,184,121);g.Restore(old);
+        foreach(var p in new[]{new Point(w-69,h-87),new Point(w-94,h-112),new Point(56,90)}){g.DrawLine(bright,p.X-5,p.Y,p.X+5,p.Y);g.DrawLine(bright,p.X,p.Y-5,p.X,p.Y+5);}
+    }
+    static void DrawWindow(Graphics g,Pen p,Brush fill,Font f,Brush text,int x,int y,int w,int h,string title){g.FillRectangle(fill,x,y,w,h);g.DrawRectangle(p,x,y,w,h);g.DrawRectangle(p,x+4,y+4,w-8,20);g.DrawString(title,f,text,x+9,y+6);g.DrawRectangle(p,x+w-23,y+7,13,13);g.DrawLine(p,x+w-21,y+9,x+w-12,y+18);g.DrawLine(p,x+w-12,y+9,x+w-21,y+18);}
+}
+
+sealed class MonoMenuRenderer:ToolStripProfessionalRenderer {
+    public MonoMenuRenderer():base(new MonoMenuColors()){RoundedEdges=false;}
+    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){e.TextColor=e.Item.Enabled?Color.FromArgb(235,234,228):Color.FromArgb(125,125,120);base.OnRenderItemText(e);}
 }
