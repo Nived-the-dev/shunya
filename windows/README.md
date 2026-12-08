@@ -1,4 +1,4 @@
-# SHŪNYA 0.5 — Windows alpha
+# SHŪNYA 0.6 — Windows alpha
 
 Zero-chrome browser layout: full-window page, hover-triggered independent tab and navigation overlays, configurable left/right or top/bottom tab edges, optional native translucency, pure black home with wordmark, underline search and settings button. No decorative artwork or animation engine. Instant reveal and delayed hide.
 
@@ -14,3 +14,6 @@ Windows 11 x64; Evergreen WebView2 required. Unsigned alpha. MIT license, except
 
 ## 0.5 changes
 Optional new-tab isolation: independent WebView2 InPrivate profiles for new isolated tabs. Existing tabs retain their current profiles. Ctrl+Shift+T creates an isolated tab (not reopen closed tab); isolated popups open independently, which may affect sign-in flows. A targeted starter ad/tracker filter intercepts subresources on 17 ad-server domains; no cosmetic filtering or guaranteed YouTube ad blocking. Session site exceptions and a local privacy report are available in the browser menu. Settings use native custom monochrome controls. No changes to OS or device safety controls. Runtime isolation, rendering, blocking, resource usage and UI require testing.
+
+## 0.6 password tools (first security milestone)
+Open Settings > Password tools or press Ctrl+Shift+P. Generate 16–64 character passwords using the OS-backed cryptographic RNG; optional punctuation, masked output, explicit copy. A local heuristic flags short, repetitive and common patterns. It does not check breaches or measure actual entropy of user-entered passwords. No password files, network service, browser lock, credential storage or autofill are added. Clipboard and process memory are not secure storage; OS clipboard history may retain copied text. Use unique passwords and MFA. Build workflow requires a password-generation and checker self-test to pass before publishing. The vault and remaining roadmap milestones are not implemented by this release.
