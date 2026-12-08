@@ -1,6 +1,6 @@
-# SHŪNYA 0.2 — Windows alpha
+# SHŪNYA 0.3 — Windows alpha
 
-Chrome-like address bar and navigation, Zen-inspired graphite vertical tabs, compact mode, optional horizontal tabs, session workspaces and split view.
+Borderless monochrome editorial window with custom minimize, maximize and close controls, draggable title bar, edge resizing, framed tabs, dark workspace picker and original static vector start-page artwork. Chrome-like address bar and navigation, Zen-inspired graphite vertical tabs, compact mode, optional horizontal tabs, session workspaces and split view.
 
 ## Controls
 Ctrl+L address, Ctrl+T new tab, Ctrl+W close, Ctrl+Tab switch, Ctrl+B compact mode, Ctrl+D bookmark, Alt+Left/Right history, Ctrl+R reload, F11 fullscreen. Right-click a tab to move workspace, split, keep awake or manually unload.
