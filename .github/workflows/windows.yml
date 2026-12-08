@@ -1,0 +1,59 @@
+name: Windows x64 alpha
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish native Windows browser
+        shell: pwsh
+        run: |
+          dotnet publish windows/Shunya.csproj -c Release -r win-x64 --self-contained true -o windows/dist/app -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path windows/dist/app/Shunya.exe)) { throw 'Windows compilation failed' }
+          Copy-Item LICENSE,windows/README.md windows/dist/app
+          Compress-Archive -Path windows/dist/app/* -DestinationPath windows/dist/SHUNYA-Windows-portable.zip -Force
+      - name: Build per-user installer
+        shell: pwsh
+        run: |
+          $paths = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe")
+          $iscc = $paths | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (!$iscc) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+            $iscc = $paths | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (!$iscc) { throw 'Inno Setup compiler not found' }
+          & $iscc windows/installer/Shunya.iss
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path windows/dist/SHUNYA-Windows-Setup.exe)) { throw 'Installer compilation failed' }
+      - name: SHA256 checksums
+        shell: pwsh
+        run: |
+          Get-FileHash windows/dist/SHUNYA-Windows-Setup.exe,windows/dist/SHUNYA-Windows-portable.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content windows/dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SHUNYA-Windows-x64
+          path: |
+            windows/dist/SHUNYA-Windows-Setup.exe
+            windows/dist/SHUNYA-Windows-portable.zip
+            windows/dist/SHA256SUMS.txt
+          if-no-files-found: error
+      - name: Publish Windows downloads
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag="windows-alpha-$env:GITHUB_RUN_NUMBER"
+          gh release create $tag windows/dist/SHUNYA-Windows-Setup.exe windows/dist/SHUNYA-Windows-portable.zip windows/dist/SHA256SUMS.txt --target "$env:GITHUB_SHA" --title "SHUNYA Windows x64 alpha $env:GITHUB_RUN_NUMBER" --notes "Unsigned experimental Windows build. Requires Evergreen WebView2. Runtime, security, memory and site compatibility are not yet verified." --prerelease --latest=false
+          if ($LASTEXITCODE -ne 0) { throw 'Release upload failed' }
