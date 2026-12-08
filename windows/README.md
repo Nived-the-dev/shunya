@@ -1,17 +1,13 @@
-# SHŪNYA 0.3 — Windows alpha
+# SHŪNYA 0.4 — Windows alpha
 
-Borderless monochrome editorial window with custom minimize, maximize and close controls, draggable title bar, edge resizing, framed tabs, dark workspace picker and original static vector start-page artwork. Chrome-like address bar and navigation, Zen-inspired graphite vertical tabs, compact mode, optional horizontal tabs, session workspaces and split view.
+Zero-chrome browser layout: full-window page, hover-triggered independent tab and navigation overlays, configurable left/right or top/bottom tab edges, optional native translucency, pure black home with wordmark, underline search and settings button. No decorative artwork or animation engine. Instant reveal and delayed hide.
 
-## Controls
-Ctrl+L address, Ctrl+T new tab, Ctrl+W close, Ctrl+Tab switch, Ctrl+B compact mode, Ctrl+D bookmark, Alt+Left/Right history, Ctrl+R reload, F11 fullscreen. Right-click a tab to move workspace, split, keep awake or manually unload.
+Inky Mono by Mabütype is supported when installed locally. The font is commercial and is not included or licensed under this project's MIT license. Falls back to Cascadia Mono or Consolas. Web content typography is unchanged.
 
-## Privacy and memory
-WebView2 InPrivate controllers; no app browsing-history database. Strict tracking prevention by default, with temporary exact-host Balanced exceptions. Permission prompts; password saving and autofill disabled. Preferences and explicitly saved bookmarks are retained, as are downloads. Cleanup on normal shutdown is best effort; crashes, operating system logs, older versions' saved data and external services can retain information. Not anonymity; does not bypass device safety controls.
+Ctrl+L address, Ctrl+T new tab, Ctrl+W close, Ctrl+Tab / Ctrl+Shift+Tab cycle, Ctrl+B lock or unlock tab overlay, Ctrl+D bookmark, Ctrl+R reload, Alt+Left/Right navigation, Esc hide overlays, F11 fullscreen, F1 guide. First-launch guide included. Right-click tabs for pin, keep awake, unload, workspace and split controls. Drag tabs within their pin group to reorder.
 
-Background tabs suspend after five minutes by default; active and split tabs, audible tabs, loading pages and downloads are excluded. Use Keep awake for important tabs, including silent calls and forms. Manual unload discards live page state with a warning. Suspension is not a fixed RAM limit. No telemetry added by SHŪNYA.
+Privacy: WebView2 InPrivate, strict tracking prevention, optional session-only site compatibility exceptions, optional denial of website permission requests, no app analytics or history database. Bookmarks, settings and downloaded files persist. Cleanup is best effort; network, websites, OS and device safety controls may still record activity. Not anonymity.
 
-Windows 11 x64, Evergreen WebView2 Runtime required. Unsigned experimental alpha. Runtime compatibility, privacy behavior and resource consumption require testing. Existing 0.1 release stays available.
+Memory: suspend idle background tabs, except active/split/pinned/keep-awake/audible/loading/downloading tabs. Manual unload can lose live state. No additional WebView for the UI. Actual RAM usage and overlay behavior not yet tested. Native opacity is not true frosted blur.
 
-Build with .NET 10 SDK: dotnet publish Shunya.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
-
-MIT license; see root LICENSE.
+Windows 11 x64; Evergreen WebView2 required. Unsigned alpha. MIT license, except third-party components.
