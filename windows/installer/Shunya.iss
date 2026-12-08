@@ -1,7 +1,7 @@
 [Setup]
 AppId={{B7B593D9-174E-48C2-AB34-5B9A2528A392}
 AppName=SHUNYA
-AppVersion=0.3.0
+AppVersion=0.4.0
 DefaultDirName={localappdata}\Programs\SHUNYA
 DefaultGroupName=SHUNYA
 PrivilegesRequired=lowest
