@@ -89,7 +89,7 @@ sealed class Browser:Form {
         start.BackColor=Bg;start.Dock=DockStyle.Fill;
         homeTitle.Text="śūnya.";homeTitle.Font=new Font("Georgia",54);homeTitle.BackColor=Color.Transparent;homeTitle.ForeColor=TextColor;homeTitle.TextAlign=ContentAlignment.MiddleCenter;start.Controls.Add(homeTitle);
         var sub=Label("REMEMBER WHAT MATTERS. FORGET THE REST.",10,Muted);sub.Font=new Font("Consolas",10);sub.BackColor=Color.Transparent;sub.TextAlign=ContentAlignment.MiddleCenter;start.Controls.Add(sub);
-        searchFrame.BackColor=Rule;searchFrame.Padding=new Padding(1);start.Controls.Add(searchFrame);
+        searchFrame.BackColor=Side;searchFrame.Padding=new Padding(1);searchFrame.Paint+=(_,e)=>{using var p=new Pen(search.Focused?TextColor:Rule);e.Graphics.DrawRectangle(p,0,0,searchFrame.Width-1,searchFrame.Height-1);};search.Enter+=(_,_)=>searchFrame.Invalidate();search.Leave+=(_,_)=>searchFrame.Invalidate();start.Controls.Add(searchFrame);
         search.Font=new Font("Segoe UI",14);search.ForeColor=TextColor;search.BackColor=Side;search.PlaceholderText="Search or enter an address";search.BorderStyle=BorderStyle.None;searchFrame.Controls.Add(search);
         var go=MakeButton("↵","Search",()=>_=Navigate(search.Text),42);go.BackColor=Card;searchFrame.Controls.Add(go);
         homeHint.Text="CTRL + L  /  ADDRESS     CTRL + T  /  NEW TAB";homeHint.Font=new Font("Consolas",9);homeHint.ForeColor=Muted;homeHint.BackColor=Color.Transparent;homeHint.TextAlign=ContentAlignment.MiddleCenter;start.Controls.Add(homeHint);
@@ -98,7 +98,7 @@ sealed class Browser:Form {
         tools.FlowDirection=FlowDirection.LeftToRight;tools.WrapContents=false;tools.BackColor=Side;bar.Controls.Add(tools);
         tools.Controls.Add(MakeButton("☰","Toggle sidebar / compact mode",ToggleCompact));
         back=MakeButton("←","Back (Alt+Left)",()=>Go(-1));forward=MakeButton("→","Forward (Alt+Right)",()=>Go(1));refresh=MakeButton("↻","Reload (Ctrl+R)",Reload);tools.Controls.AddRange(new Control[]{back,forward,refresh});
-        addressFrame.BackColor=Rule;bar.Controls.Add(addressFrame);address.Font=new Font("Segoe UI",12);address.BackColor=Bg;address.ForeColor=TextColor;address.BorderStyle=BorderStyle.None;address.PlaceholderText="Search or enter a URL";addressFrame.Controls.Add(address);address.Enter+=(_,_)=>addressFrame.BackColor=TextColor;address.Leave+=(_,_)=>addressFrame.BackColor=Rule;
+        addressFrame.BackColor=Bg;addressFrame.Paint+=(_,e)=>{using var p=new Pen(address.Focused?TextColor:Rule);e.Graphics.DrawRectangle(p,0,0,addressFrame.Width-1,addressFrame.Height-1);};bar.Controls.Add(addressFrame);address.Font=new Font("Segoe UI",12);address.BackColor=Bg;address.ForeColor=TextColor;address.BorderStyle=BorderStyle.None;address.PlaceholderText="Search or enter a URL";addressFrame.Controls.Add(address);address.Enter+=(_,_)=>addressFrame.Invalidate();address.Leave+=(_,_)=>addressFrame.Invalidate();
         address.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;_=Navigate(address.Text);}};
         var right=new FlowLayoutPanel{FlowDirection=FlowDirection.LeftToRight,WrapContents=false,BackColor=Side,Name="right"};bar.Controls.Add(right);
         star=MakeButton("☆","Save bookmark (Ctrl+D)",BookmarkCurrent);right.Controls.Add(star);right.Controls.Add(MakeButton("＋","New tab (Ctrl+T)",()=>_=NewTab()));right.Controls.Add(MakeButton("⋯","Browser menu",ShowMenu));
@@ -112,7 +112,7 @@ sealed class Browser:Form {
         sidebar.Paint+=(_,e)=>{using var p=new Pen(Rule);e.Graphics.DrawLine(p,sidebar.Width-1,0,sidebar.Width-1,sidebar.Height);};
         rows.FlowDirection=FlowDirection.TopDown;rows.WrapContents=false;rows.AutoScroll=true;sidebar.Controls.Add(rows);
         sideBottom.FlowDirection=FlowDirection.TopDown;sideBottom.WrapContents=false;sidebar.Controls.Add(sideBottom);
-        sideBottom.Controls.Add(MakeButton("Bookmarks","Saved bookmarks",ShowBookmarks,215));sideBottom.Controls.Add(MakeButton("New workspace","Create a session workspace",NewWorkspace,215));sideBottom.Controls.Add(MakeButton("Settings","Settings",Settings,215));status.ForeColor=Muted;status.Font=new Font("Segoe UI",9);sidebar.Controls.Add(status);
+        sideBottom.Controls.Add(MakeButton("Bookmarks","Saved bookmarks",ShowBookmarks,206));sideBottom.Controls.Add(MakeButton("New workspace","Create a session workspace",NewWorkspace,206));sideBottom.Controls.Add(MakeButton("Settings","Settings",Settings,206));status.ForeColor=Muted;status.Font=new Font("Segoe UI",9);sidebar.Controls.Add(status);
         horizontalRows.WrapContents=false;horizontalRows.AutoScroll=true;horizontalRows.Dock=DockStyle.Fill;horizontal.Controls.Add(horizontalRows);
         LayoutUi();UpdateChrome();
     }
@@ -123,7 +123,7 @@ sealed class Browser:Form {
         captionBar.Visible=!full;captionBar.SetBounds(edge,edge,innerW,ch);captionText.SetBounds(10,0,Math.Max(10,innerW-154),32);minButton!.SetBounds(innerW-132,0,44,32);maxButton!.SetBounds(innerW-88,0,44,32);exitButton!.SetBounds(innerW-44,0,44,32);maxButton.Text=WindowState==FormWindowState.Maximized?"❐":"□";
         sidebar.Visible=side;horizontal.Visible=topTabs;bar.Visible=!full;
         int top=edge+ch;sidebar.SetBounds(edge,top,sw,innerH);horizontal.SetBounds(edge+sw,top,innerW-sw,th);bar.SetBounds(edge+sw,top+th,innerW-sw,bh);int gap=full?0:6;page.SetBounds(edge+sw+gap,top+bh+th,Math.Max(1,innerW-sw-gap*2),Math.Max(1,innerH-bh-th-gap));page.Padding=new Padding(full?0:1);
-        tools.SetBounds(5,3,176,36);var right=bar.Controls["right"]!;right.SetBounds(Math.Max(185,bar.Width-136),3,134,36);addressFrame.SetBounds(183,5,Math.Max(50,bar.Width-324),32);address.SetBounds(9,6,Math.Max(20,addressFrame.Width-18),24);privacyLabel.SetBounds(185,37,Math.Max(50,bar.Width-190),18);
+        tools.SetBounds(5,3,176,36);var right=bar.Controls["right"]!;right.SetBounds(Math.Max(185,bar.Width-140),3,138,36);addressFrame.SetBounds(183,5,Math.Max(50,bar.Width-324),32);address.SetBounds(9,6,Math.Max(20,addressFrame.Width-18),24);privacyLabel.SetBounds(185,37,Math.Max(50,bar.Width-190),18);
         sideTop.SetBounds(10,9,210,117);rows.SetBounds(10,133,210,Math.Max(30,innerH-295));sideBottom.SetBounds(10,Math.Max(170,innerH-150),210,110);status.SetBounds(12,Math.Max(195,innerH-32),208,31);
         LayoutViews();
     }
@@ -245,7 +245,7 @@ sealed class EditorialHome:Panel {
         base.OnPaint(e);var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;int w=Width,h=Height;if(w<100||h<100)return;
         using var faint=new Pen(Color.FromArgb(38,38,38));using var line=new Pen(Color.FromArgb(119,119,114));using var bright=new Pen(Color.FromArgb(220,219,211),1.5f);using var ink=new SolidBrush(Color.FromArgb(230,229,221));using var dim=new SolidBrush(Color.FromArgb(135,135,129));using var fill=new SolidBrush(Color.FromArgb(20,20,20));using var mono=new Font("Consolas",9);
         g.DrawRectangle(line,12,12,w-25,h-25);
-        for(int x=27;x<w-20;x+=24)for(int y=27;y<h-20;y+=24)g.DrawLine(faint,x,y,x+1,y);
+        for(int x=27;x<w-20;x+=36)for(int y=27;y<h-20;y+=36)g.DrawLine(faint,x,y,x+1,y);
         g.DrawString("SHUNYA.EXE  /  NEW SESSION",mono,dim,26,25);
         string right="01   /   LOCAL";g.DrawString(right,mono,dim,w-26-g.MeasureString(right,mono).Width,25);
         g.DrawLine(line,24,51,w-25,51);g.DrawLine(line,24,h-47,w-25,h-47);
