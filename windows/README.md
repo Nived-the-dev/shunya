@@ -1,4 +1,4 @@
-# SHŪNYA 0.4 — Windows alpha
+# SHŪNYA 0.5 — Windows alpha
 
 Zero-chrome browser layout: full-window page, hover-triggered independent tab and navigation overlays, configurable left/right or top/bottom tab edges, optional native translucency, pure black home with wordmark, underline search and settings button. No decorative artwork or animation engine. Instant reveal and delayed hide.
 
@@ -11,3 +11,6 @@ Privacy: WebView2 InPrivate, strict tracking prevention, optional session-only s
 Memory: suspend idle background tabs, except active/split/pinned/keep-awake/audible/loading/downloading tabs. Manual unload can lose live state. No additional WebView for the UI. Actual RAM usage and overlay behavior not yet tested. Native opacity is not true frosted blur.
 
 Windows 11 x64; Evergreen WebView2 required. Unsigned alpha. MIT license, except third-party components.
+
+## 0.5 changes
+Optional new-tab isolation: independent WebView2 InPrivate profiles for new isolated tabs. Existing tabs retain their current profiles. Ctrl+Shift+T creates an isolated tab (not reopen closed tab); isolated popups open independently, which may affect sign-in flows. A targeted starter ad/tracker filter intercepts subresources on 17 ad-server domains; no cosmetic filtering or guaranteed YouTube ad blocking. Session site exceptions and a local privacy report are available in the browser menu. Settings use native custom monochrome controls. No changes to OS or device safety controls. Runtime isolation, rendering, blocking, resource usage and UI require testing.
