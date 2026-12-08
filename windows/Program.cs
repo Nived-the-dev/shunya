@@ -6,7 +6,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 namespace Shunya;
 static class Program {
-    [STAThread] static void Main() {
+    [STAThread] static void Main(string[] args) {
+        if(args.Length==1&&args[0]=="--self-test"){Environment.ExitCode=PasswordTools.SelfTest()?0:1;return;}
         ApplicationConfiguration.Initialize();
         using var mutex=new Mutex(true,@"Local\ShunyaBrowser-0.1",out bool first);
         if(first) Application.Run(new Browser());
@@ -243,7 +244,7 @@ sealed class Browser:Form {
         HideOverlay(topOverlay);HideOverlay(tabOverlay);
         using var f=new Form{Text="SHŪNYA / Settings",ClientSize=new Size(680,650),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.None,BackColor=Bg,ForeColor=TextColor,ShowInTaskbar=false,AutoScaleMode=AutoScaleMode.None};
         var head=new Panel{Dock=DockStyle.Top,Height=58,BackColor=Bg};f.Controls.Add(head);
-        var title=new Label{Text="SETTINGS  /  0.5",Font=Typography.Make(15),ForeColor=TextColor,Location=new Point(24,16),Size=new Size(440,35)};head.Controls.Add(title);
+        var title=new Label{Text="SETTINGS  /  0.6",Font=Typography.Make(15),ForeColor=TextColor,Location=new Point(24,16),Size=new Size(440,35)};head.Controls.Add(title);
         var x=MakeButton("×","Close settings",()=>{f.DialogResult=DialogResult.Cancel;f.Close();},40);x.SetBounds(620,12,38,32);head.Controls.Add(x);head.MouseDown+=(_,e)=>{if(e.Button==MouseButtons.Left){ReleaseCapture();SendMessage(f.Handle,0xA1,(IntPtr)2,IntPtr.Zero);}};
         var footer=new Panel{Dock=DockStyle.Bottom,Height=66,BackColor=Bg};f.Controls.Add(footer);
         var ok=MakeButton("SAVE CHANGES","Save settings",()=>{f.DialogResult=DialogResult.OK;f.Close();},180);((MonoButton)ok).Pill=true;ok.BackColor=TextColor;ok.ForeColor=Bg;ok.SetBounds(476,14,180,38);footer.Controls.Add(ok);
@@ -257,18 +258,21 @@ sealed class Browser:Form {
         var orientation=Choice("Tab orientation",prefs.Vertical?"Vertical":"Horizontal",new[]{"Vertical","Horizontal"});var ve=Choice("Vertical reveal edge",prefs.VerticalEdge,new[]{"Left","Right"});var he=Choice("Horizontal reveal edge",prefs.HorizontalEdge,new[]{"Top","Bottom"});var glass=Toggle("Translucent overlays",prefs.Translucent);var delay=Number("Hide delay (ms)",prefs.HideDelay,200,1500,50);
         Section("02  /  PRIVACY");
         var isolate=Toggle("New tabs use isolated sessions",prefs.IsolateNewTabs);var ads=Toggle("Built-in ad / tracker blocker",prefs.BlockAds);var permissions=Toggle("Deny website permission requests",prefs.BlockPermissions);
-        Section("03  /  PERFORMANCE");
+        Section("03  /  PASSWORD SECURITY");
+        var passwordTools=MakeButton("PASSWORD TOOLS  ›","Open local password tools",()=>PasswordPanel.Open(f),300);((MonoButton)passwordTools).Pill=true;p.Controls.Add(passwordTools);
+        Section("04  /  PERFORMANCE");
         var sleep=Toggle("Suspend idle background tabs",prefs.AutoSleep);var minutes=Number("Sleep delay (minutes)",prefs.SleepMinutes,1,60,1);
         f.CancelButton=x;
         f.Paint+=(_,e)=>{using var pen=new Pen(Rule);e.Graphics.DrawRectangle(pen,0,0,f.ClientSize.Width-1,f.ClientSize.Height-1);};
         if(f.ShowDialog(this)==DialogResult.OK){prefs.Vertical=orientation()=="Vertical";prefs.VerticalEdge=ve();prefs.HorizontalEdge=he();prefs.Translucent=glass();prefs.AutoSleep=sleep();prefs.SleepMinutes=minutes();prefs.BlockPermissions=permissions();prefs.HideDelay=delay();prefs.IsolateNewTabs=isolate();prefs.BlockAds=ads();if(!prefs.AutoSleep)foreach(var t in tabs)Wake(t);Save();LayoutUi();UpdateChrome();}
     }
-    void ShowMenu(){var m=new ContextMenuStrip();TrackMenu(m);m.Items.Add("New tab",null,(_,_)=>_=NewTab());m.Items.Add("New isolated tab",null,(_,_)=>_=NewTab(isolated:true));m.Items.Add("Privacy report",null,(_,_)=>PrivacyReport());m.Items.Add("Toggle ad blocker for this site",null,(_,_)=>ToggleSiteAds());m.Items.Add("Workspace",null,(_,_)=>{var pick=new ContextMenuStrip();TrackMenu(pick);foreach(var space in spaces){pick.Items.Add(space,null,async (_,_)=>{var t=tabs.FirstOrDefault(x=>x.Space==space);if(t==null)await NewTab(space:space);else await Select(t);});}pick.Closed+=(_,_)=>pick.Dispose();pick.Show(bar,new Point(10,bar.Height));});m.Items.Add("Bookmarks",null,(_,_)=>ShowBookmarks());m.Items.Add("New workspace",null,(_,_)=>NewWorkspace());m.Items.Add("Site tracking prevention",null,(_,_)=>SitePrivacy());m.Items.Add("Keep active tab awake",null,(_,_)=>{if(active!=null){active.KeepAwake=!active.KeepAwake;Wake(active);UpdateChrome();}});m.Items.Add("Stop split view",null,(_,_)=>{split=null;LayoutViews();UpdateChrome();});m.Items.Add("Toggle sidebar",null,(_,_)=>ToggleCompact());m.Items.Add("Switch tab orientation",null,(_,_)=>{prefs.Vertical=!prefs.Vertical;Save();LayoutUi();});m.Items.Add("Settings",null,(_,_)=>Settings());m.Items.Add("About & privacy",null,(_,_)=>Help());m.Closed+=(_,_)=>m.Dispose();m.Show(bar,new Point(Math.Max(0,bar.Width-180),bar.Height));}
+    void ShowMenu(){var m=new ContextMenuStrip();TrackMenu(m);m.Items.Add("New tab",null,(_,_)=>_=NewTab());m.Items.Add("New isolated tab",null,(_,_)=>_=NewTab(isolated:true));m.Items.Add("Privacy report",null,(_,_)=>PrivacyReport());m.Items.Add("Password tools",null,(_,_)=>OpenPasswordTools());m.Items.Add("Toggle ad blocker for this site",null,(_,_)=>ToggleSiteAds());m.Items.Add("Workspace",null,(_,_)=>{var pick=new ContextMenuStrip();TrackMenu(pick);foreach(var space in spaces){pick.Items.Add(space,null,async (_,_)=>{var t=tabs.FirstOrDefault(x=>x.Space==space);if(t==null)await NewTab(space:space);else await Select(t);});}pick.Closed+=(_,_)=>pick.Dispose();pick.Show(bar,new Point(10,bar.Height));});m.Items.Add("Bookmarks",null,(_,_)=>ShowBookmarks());m.Items.Add("New workspace",null,(_,_)=>NewWorkspace());m.Items.Add("Site tracking prevention",null,(_,_)=>SitePrivacy());m.Items.Add("Keep active tab awake",null,(_,_)=>{if(active!=null){active.KeepAwake=!active.KeepAwake;Wake(active);UpdateChrome();}});m.Items.Add("Stop split view",null,(_,_)=>{split=null;LayoutViews();UpdateChrome();});m.Items.Add("Toggle sidebar",null,(_,_)=>ToggleCompact());m.Items.Add("Switch tab orientation",null,(_,_)=>{prefs.Vertical=!prefs.Vertical;Save();LayoutUi();});m.Items.Add("Settings",null,(_,_)=>Settings());m.Items.Add("About & privacy",null,(_,_)=>Help());m.Closed+=(_,_)=>m.Dispose();m.Show(bar,new Point(Math.Max(0,bar.Width-180),bar.Height));}
+    void OpenPasswordTools(){HideOverlay(topOverlay);HideOverlay(tabOverlay);PasswordPanel.Open(this);}
     void PrivacyReport(){var t=active;MessageBox.Show(this,t==null?"No active tab.":$"Tab mode: {(t.Isolated?"Isolated":"Shared session")}\nTracking prevention: {t.Profile}\nAd blocker: {(prefs.BlockAds&&!adExceptions.Contains(Host(t.Url))?"On":"Off")}\nRequests blocked by SHŪNYA: {t.Blocked}\nWebsite permissions: {(prefs.BlockPermissions?"Denied by default":"Ask each time")}\n\nCounts reflect this browser’s starter filter only. Network, OS and device safety controls remain in effect.","SHŪNYA / Privacy");}
     void ToggleSiteAds(){if(active==null||!IsWeb(active.Url))return;string h=Host(active.Url);if(adExceptions.Contains(h))adExceptions.Remove(h);else adExceptions.Add(h);UpdateChrome();Reload();}
-    void Help()=>ShowGuide("SHŪNYA 0.5 alpha\nSession-based browsing. Websites, network operators, operating system and parental safety controls may still record activity. No app browsing-history database. Bookmarks, downloads and settings persist. Engine cache cleanup is best effort; legacy versions may have saved data. Not anonymous.\n\nHover at the configured tab edge for tabs; hover at the top for navigation and window controls.\n\nCtrl+L address · Ctrl+T new · Ctrl+Shift+T isolated tab · Ctrl+W close · Ctrl+Tab next · Ctrl+Shift+Tab previous · Ctrl+B lock/unlock tab panel · Ctrl+D bookmark · Ctrl+R reload · Alt+Left back · Alt+Right forward · Esc hide overlays · F11 full screen · F1 help.\nAutomatic sleep is reversible; calls and forms may need Keep awake. RAM and website compatibility have not been benchmarked.");
+    void Help()=>ShowGuide("SHŪNYA 0.6 alpha\nSession-based browsing. Websites, network operators, operating system and parental safety controls may still record activity. No app browsing-history database. Bookmarks, downloads and settings persist. Engine cache cleanup is best effort; legacy versions may have saved data. Not anonymous.\n\nHover at the configured tab edge for tabs; hover at the top for navigation and window controls.\n\nCtrl+L address · Ctrl+T new · Ctrl+Shift+T isolated tab · Ctrl+W close · Ctrl+Tab next · Ctrl+Shift+Tab previous · Ctrl+B lock/unlock tab panel · Ctrl+D bookmark · Ctrl+Shift+P password tools · Ctrl+R reload · Alt+Left back · Alt+Right forward · Esc hide overlays · F11 full screen · F1 help.\nAutomatic sleep is reversible; calls and forms may need Keep awake. RAM and website compatibility have not been benchmarked.");
     void ShowGuide(string content){using var f=new Form{Text="SHŪNYA / Shortcut guide",Size=new Size(660,550),StartPosition=FormStartPosition.CenterParent,BackColor=Color.Black,ForeColor=TextColor,FormBorderStyle=FormBorderStyle.FixedDialog};var text=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill,BackColor=Color.Black,ForeColor=TextColor,BorderStyle=BorderStyle.None,Text=content};var ok=new Button{Text="Continue",Height=42,Dock=DockStyle.Bottom,DialogResult=DialogResult.OK};f.Controls.Add(text);f.Controls.Add(ok);f.AcceptButton=ok;Typography.Apply(f);f.ShowDialog(this);}
-    bool Shortcut(Keys k){Action? a=k switch{Keys.Control|Keys.L=>FocusAddress,Keys.Control|Keys.T=>()=>_=NewTab(),Keys.Control|Keys.Shift|Keys.T=>()=>_=NewTab(isolated:true),Keys.Control|Keys.W=>()=>{if(active!=null)_=CloseTab(active);},Keys.Control|Keys.Tab=>()=>Cycle(1),Keys.Control|Keys.Shift|Keys.Tab=>()=>Cycle(-1),Keys.Control|Keys.B=>ToggleCompact,Keys.Control|Keys.D=>BookmarkCurrent,Keys.Control|Keys.R=>Reload,Keys.Alt|Keys.Left=>()=>Go(-1),Keys.Alt|Keys.Right=>()=>Go(1),Keys.Escape=>()=>{tabLocked=false;HideOverlay(topOverlay);HideOverlay(tabOverlay);},Keys.F11=>Fullscreen,Keys.F1=>Help,_=>null};if(a==null)return false;BeginInvoke(a);return true;}
+    bool Shortcut(Keys k){Action? a=k switch{Keys.Control|Keys.L=>FocusAddress,Keys.Control|Keys.T=>()=>_=NewTab(),Keys.Control|Keys.Shift|Keys.T=>()=>_=NewTab(isolated:true),Keys.Control|Keys.W=>()=>{if(active!=null)_=CloseTab(active);},Keys.Control|Keys.Tab=>()=>Cycle(1),Keys.Control|Keys.Shift|Keys.Tab=>()=>Cycle(-1),Keys.Control|Keys.B=>ToggleCompact,Keys.Control|Keys.D=>BookmarkCurrent,Keys.Control|Keys.Shift|Keys.P=>OpenPasswordTools,Keys.Control|Keys.R=>Reload,Keys.Alt|Keys.Left=>()=>Go(-1),Keys.Alt|Keys.Right=>()=>Go(1),Keys.Escape=>()=>{tabLocked=false;HideOverlay(topOverlay);HideOverlay(tabOverlay);},Keys.F11=>Fullscreen,Keys.F1=>Help,_=>null};if(a==null)return false;BeginInvoke(a);return true;}
     protected override bool ProcessCmdKey(ref Message msg,Keys keyData)=>Shortcut(keyData)||base.ProcessCmdKey(ref msg,keyData);
     async void CloseRequested(object? sender,FormClosingEventArgs e){if(cleanupComplete)return;e.Cancel=true;if(closing)return;if(tabs.Any(t=>t.Downloads>0)&&MessageBox.Show("Downloads are running. Close anyway?","SHŪNYA",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;closing=true;idle.Stop();edgeTimer.Stop();topOverlay?.Hide();tabOverlay?.Hide();Save();
         foreach(var p in tabs.Select(t=>t.View?.CoreWebView2?.Profile).Where(p=>p!=null).GroupBy(p=>p!.ProfileName).Select(g=>g.First()).ToArray()){try{await p!.ClearBrowsingDataAsync();}catch{}}
@@ -344,4 +348,72 @@ static class AdShield {
     public static readonly string[] Domains={"doubleclick.net","googlesyndication.com","googleadservices.com","adnxs.com","rubiconproject.com","pubmatic.com","openx.net","criteo.com","criteo.net","adform.net","advertising.com","adsrvr.org","smartadserver.com","taboola.com","outbrain.com","scorecardresearch.com","quantserve.com"};
     static readonly HashSet<string> Set=new(Domains,StringComparer.OrdinalIgnoreCase);
     public static bool Matches(string host){while(host.Length>0){if(Set.Contains(host))return true;int i=host.IndexOf('.');if(i<0)break;host=host[(i+1)..];}return false;}
+}
+
+static class PasswordTools {
+    const string Lower="abcdefghijklmnopqrstuvwxyz",Upper="ABCDEFGHIJKLMNOPQRSTUVWXYZ",Digits="0123456789",Symbols="!@#$%^&*()-_=+[]{}:,.?";
+    public static string Generate(int length,bool symbols){
+        if(length<16||length>64)throw new ArgumentOutOfRangeException(nameof(length));
+        string alphabet=Lower+Upper+Digits+(symbols?Symbols:"");
+        var chars=new char[length];
+        try{
+            // Rejection sampling preserves a uniform distribution over strings meeting the selected policy.
+            do{for(int i=0;i<chars.Length;i++)chars[i]=alphabet[System.Security.Cryptography.RandomNumberGenerator.GetInt32(alphabet.Length)];}
+            while(!chars.Any(Lower.Contains)||!chars.Any(Upper.Contains)||!chars.Any(Digits.Contains)||(symbols&&!chars.Any(Symbols.Contains)));
+            return new string(chars);
+        }finally{Array.Clear(chars);}
+    }
+    public static string Assess(string value){
+        if(value.Length==0)return "Enter a password to check locally.";
+        if(value.Length<12)return "Too short. Use at least 16 random characters.";
+        if(value.Distinct().Count()<5||Enumerable.Range(1,Math.Min(8,value.Length/2)).Any(p=>Enumerable.Range(p,value.Length-p).All(i=>value[i]==value[i%p])))return "Repetitive pattern. Generate a unique password.";
+        string[] common={"password","qwerty","123456","letmein","admin","iloveyou","welcome","abcdef"};
+        if(common.Any(x=>value.Contains(x,StringComparison.OrdinalIgnoreCase)))return "Contains a common pattern. Generate a unique password.";
+        if(value.Length<16)return "Consider a longer, randomly generated password.";
+        return "Length is good. Strength still depends on randomness and uniqueness. No breach check performed.";
+    }
+    public static bool SelfTest(){
+        try{
+            foreach(int length in new[]{16,24,64})foreach(bool symbols in new[]{false,true}){
+                var sample=new HashSet<string>();
+                for(int i=0;i<24;i++){
+                    string v=Generate(length,symbols);
+                    if(v.Length!=length||!v.Any(Lower.Contains)||!v.Any(Upper.Contains)||!v.Any(Digits.Contains)||v.Any(c=>!(Lower+Upper+Digits+(symbols?Symbols:"")).Contains(c))||(symbols&&!v.Any(Symbols.Contains))||!sample.Add(v))return false;
+                }
+            }
+            return Assess("password12345678").Contains("common")&&Assess("aaaaaaaaaaaaaaaa").Contains("Repetitive")&&Assess("abc").Contains("short");
+        }catch{return false;}
+    }
+}
+static class PasswordPanel {
+    static readonly Color Black=Color.FromArgb(16,16,16),Field=Color.FromArgb(34,34,34),White=Color.FromArgb(238,237,231),Muted=Color.FromArgb(170,170,164);
+    public static void Open(IWin32Window owner){
+        using var f=new Form{Text="SHŪNYA / Password tools",ClientSize=new Size(620,565),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.None,BackColor=Black,ForeColor=White,ShowInTaskbar=false,AutoScaleMode=AutoScaleMode.None};
+        Label L(string text,int x,int y,int w,int h,int size=10,Color? color=null){var l=new Label{Text=text,Font=Typography.Make(size),ForeColor=color??White,Location=new Point(x,y),Size=new Size(w,h),TextAlign=ContentAlignment.MiddleLeft};f.Controls.Add(l);return l;}
+        Button B(string text,int x,int y,int w,Action action){var b=new MonoButton{Text=text,Font=Typography.Make(10),BackColor=Field,ForeColor=White,Pill=true,Location=new Point(x,y),Size=new Size(w,36),Cursor=Cursors.Hand};b.Click+=(_,_)=>action();f.Controls.Add(b);return b;}
+        L("PASSWORD TOOLS  /  LOCAL",24,12,520,44,17);
+        var close=B("×",554,16,40,()=>f.Close());close.DialogResult=DialogResult.Cancel;f.CancelButton=close;
+        L("01  /  GENERATE",24,70,560,26,10,Muted);
+        int length=24;bool symbols=true;
+        var lengthLabel=L("24 characters",80,104,190,36);
+        var outBox=new TextBox{Font=Typography.Make(13),ReadOnly=true,UseSystemPasswordChar=true,BackColor=Field,ForeColor=White,BorderStyle=BorderStyle.FixedSingle,Location=new Point(24,157),Size=new Size(570,35)};
+        f.Controls.Add(outBox);
+        var message=L("",24,255,570,36,10,Muted);
+        void Generate(){outBox.Text=PasswordTools.Generate(length,symbols);message.Text="Generated locally. Nothing saved.";}
+        B("−",24,104,46,()=>{length=Math.Max(16,length-2);lengthLabel.Text=length+" characters";Generate();});
+        B("+",267,104,46,()=>{length=Math.Min(64,length+2);lengthLabel.Text=length+" characters";Generate();});
+        Button? sym=null;sym=B("Symbols: ON",380,104,214,()=>{symbols=!symbols;sym!.Text=symbols?"Symbols: ON":"Symbols: OFF";Generate();});
+        B("Generate",24,204,180,Generate);
+        var reveal=B("Reveal",219,204,150,()=>{outBox.UseSystemPasswordChar=!outBox.UseSystemPasswordChar;});
+        B("Copy",384,204,210,()=>{try{Clipboard.SetText(outBox.Text);message.Text="Copied. Your OS clipboard may retain it.";}catch{message.Text="Clipboard unavailable.";}});
+        L("02  /  CHECK A PASSWORD",24,310,570,26,10,Muted);
+        var input=new TextBox{Font=Typography.Make(13),UseSystemPasswordChar=true,BackColor=Field,ForeColor=White,BorderStyle=BorderStyle.FixedSingle,Location=new Point(24,348),Size=new Size(570,32),PlaceholderText="Enter a password",MaxLength=512};f.Controls.Add(input);
+        var rating=L("Enter a password to check locally.",24,390,570,60,10,White);
+        input.TextChanged+=(_,_)=>rating.Text=PasswordTools.Assess(input.Text);
+        B("Clear input",24,457,190,()=>input.Clear());
+        L("Local heuristic only. No breach lookup, storage or autofill.\nPrefer unique random passwords and multifactor authentication.",24,505,570,48,9,Muted);
+        f.Paint+=(_,e)=>{using var pen=new Pen(Color.FromArgb(105,105,100));e.Graphics.DrawRectangle(pen,0,0,f.ClientSize.Width-1,f.ClientSize.Height-1);};
+        f.FormClosed+=(_,_)=>{outBox.Clear();input.Clear();};
+        Generate();f.ShowDialog(owner);
+    }
 }
